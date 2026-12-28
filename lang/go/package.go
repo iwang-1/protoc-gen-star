@@ -65,9 +65,13 @@ func (c context) optionPackage(e pgs.Entity) (path, pkg string) {
 	if override, ok := c.p["M"+e.File().InputPath().String()]; ok && !e.BuildTarget() {
 		path = override
 		pkg = override
-		if idx := strings.LastIndex(pkg, "/"); idx > -1 {
-			pkg = pkg[idx+1:]
+		if idx := strings.LastIndex(override, ";"); idx > -1 {
+			path = override[:idx]
+			pkg = override[idx+1:]
+		} else if idx := strings.LastIndex(override, "/"); idx > -1 {
+			pkg = override[idx+1:]
 		}
+		pkg = nonAlphaNumPattern.ReplaceAllString(pkg, "_")
 		return
 	}
 

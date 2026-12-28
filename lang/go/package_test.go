@@ -90,6 +90,41 @@ func TestImportPath(t *testing.T) {
 	}
 }
 
+func TestMappedImport_PackageName(t *testing.T) {
+	t.Parallel()
+
+	const proto = "targets/none/none.proto"
+
+	tests := []struct {
+		mapping    string
+		importPath pgs.FilePath
+		pkg        pgs.Name
+	}{
+		{"example.com/quux", "example.com/quux", "quux"},
+		{"quux", "quux", "quux"},
+		{"example.com/go-quux", "example.com/go-quux", "go_quux"},       // invalid characters are replaced with _
+		{"example.com/foo/bar;baz", "example.com/foo/bar", "baz"},       // explicit package name after the ;
+		{"example.com/foo/bar;baz-v1", "example.com/foo/bar", "baz_v1"}, // both
+	}
+
+	for _, test := range tests {
+		tc := test
+		t.Run(tc.mapping, func(t *testing.T) {
+			t.Parallel()
+
+			ast := buildGraph(t, "packages", "mapped")
+			params := pgs.Parameters{}
+			AddImportMapping(params, proto, tc.mapping)
+			ctx := InitContext(params)
+
+			f, ok := ast.Lookup(proto)
+			require.True(t, ok, "file not found")
+			assert.Equal(t, tc.importPath, ctx.ImportPath(f))
+			assert.Equal(t, tc.pkg, ctx.PackageName(f))
+		})
+	}
+}
+
 func TestOutputPath(t *testing.T) {
 	t.Parallel()
 
