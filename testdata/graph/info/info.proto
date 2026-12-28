@@ -4,6 +4,8 @@ syntax="proto3";
 // package
 package graph.info;
 
+import "google/protobuf/descriptor.proto";
+
 // root message
 message Info {
     // before message
@@ -41,12 +43,25 @@ message Info {
         // oneof field
         After oneof_field = 3;
     }
+
+    extend google.protobuf.FieldOptions {
+        // nested extension
+        string nested_extension = 50000;
+    }
 }
 
 // root enum comment
 enum Enum {
     // root enum value
     ROOT = 0;
+}
+
+extend google.protobuf.FieldOptions {
+    // first extension
+    string first_extension = 50001;
+
+    // second extension
+    string second_extension = 50002;
 }
 
 // service
