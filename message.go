@@ -10,13 +10,14 @@ import (
 // depsMu guards the lazily populated dependency caches of every message and
 // enum (dependentsCache and dependenciesCache).
 //
-// Populating one node's cache recurses into the caches of the messages it
-// relates to, and those relationships can be cyclic (eg, recursive messages).
-// That rules out a lock per node (or a sync.Once): populating A reaches B,
-// which reaches back to A while A is still locked, and deadlocks. Instead, a
-// single lock is taken only by the exported accessors (Dependents and
-// Dependencies). The unexported populate and get helpers that do the recursion
-// must only be called with it held, and must never take it themselves.
+// Populating one node's cache recurses through the messages it relates to, and
+// those relationships can be cyclic (eg, recursive messages). The recursion
+// must not reuse or populate the caches of the messages it passes through:
+// within a cycle, it can reach a node whose set is still incomplete.
+//
+// A single lock is taken only by the exported accessors (Dependents and
+// Dependencies). The unexported populate and get helpers must only be called
+// with it held, and must never take it themselves.
 var depsMu sync.Mutex
 
 // Message describes a proto message. Messages can be contained in either
@@ -205,10 +206,12 @@ func (m *msg) Imports() (i []File) {
 }
 
 func (m *msg) getDependents(set map[string]Message) {
-	m.populateDependentsCache()
-
-	for fqn, d := range m.dependentsCache {
-		set[fqn] = d
+	for _, dep := range m.dependents {
+		if _, seen := set[dep.FullyQualifiedName()]; seen {
+			continue
+		}
+		set[dep.FullyQualifiedName()] = dep
+		dep.getDependents(set)
 	}
 }
 
@@ -218,10 +221,7 @@ func (m *msg) populateDependentsCache() {
 	}
 
 	m.dependentsCache = map[string]Message{}
-	for _, dep := range m.dependents {
-		m.dependentsCache[dep.FullyQualifiedName()] = dep
-		dep.getDependents(m.dependentsCache)
-	}
+	m.getDependents(m.dependentsCache)
 }
 
 func (m *msg) Dependents() []Message {
@@ -233,10 +233,12 @@ func (m *msg) Dependents() []Message {
 }
 
 func (m *msg) getDependencies(set map[string]Message) {
-	m.populateDependenciesCache()
-
-	for fqn, d := range m.dependenciesCache {
-		set[fqn] = d
+	for _, dep := range m.dependencies {
+		if _, seen := set[dep.FullyQualifiedName()]; seen {
+			continue
+		}
+		set[dep.FullyQualifiedName()] = dep
+		dep.getDependencies(set)
 	}
 }
 
@@ -246,10 +248,7 @@ func (m *msg) populateDependenciesCache() {
 	}
 
 	m.dependenciesCache = map[string]Message{}
-	for _, dep := range m.dependencies {
-		m.dependenciesCache[dep.FullyQualifiedName()] = dep
-		dep.getDependencies(m.dependenciesCache)
-	}
+	m.getDependencies(m.dependenciesCache)
 }
 
 func (m *msg) Dependencies() []Message {

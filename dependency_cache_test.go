@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,8 +14,8 @@ import (
 // that fan out over the AST), which this test exercises. It is most useful with
 // the race detector enabled, but also fails (instead of hanging) if the locking
 // strategy deadlocks, which is the risk with recursive messages: populating the
-// cache of one message populates the cache of the messages it depends on, which
-// can lead back to the first.
+// cache of one message walks the messages it depends on, which can lead back to
+// the first.
 func TestDependencyCaches_Concurrent(t *testing.T) {
 	t.Parallel()
 
@@ -79,5 +80,50 @@ func TestDependencyCaches_Concurrent(t *testing.T) {
 	case <-done:
 	case <-time.After(30 * time.Second):
 		t.Fatal("timed out: the dependency caches appear to have deadlocked")
+	}
+}
+
+// The results for messages in a cycle must be complete, no matter which of them
+// is queried first.
+func TestDependencyCaches_CycleOrder(t *testing.T) {
+	t.Parallel()
+
+	// A and B use each other, A also uses Leaf, and Root uses A
+	expected := map[string]struct{ dependencies, dependents []string }{
+		"Root": {dependencies: []string{"A", "B", "Leaf"}},
+		"A":    {dependencies: []string{"B", "Leaf"}, dependents: []string{"B", "Root"}},
+		"B":    {dependencies: []string{"A", "Leaf"}, dependents: []string{"A", "Root"}},
+		"Leaf": {dependents: []string{"A", "B", "Root"}},
+	}
+
+	names := func(msgs []Message) (out []string) {
+		for _, m := range msgs {
+			out = append(out, m.FullyQualifiedName())
+		}
+		return out
+	}
+
+	for name := range expected {
+		first := name
+		t.Run(first, func(t *testing.T) {
+			t.Parallel()
+
+			msgs := make(map[string]*msg, len(expected))
+			for name := range expected {
+				msgs[name] = &msg{fqn: name}
+			}
+			for _, use := range [][2]string{{"Root", "A"}, {"A", "B"}, {"B", "A"}, {"A", "Leaf"}} {
+				msgs[use[0]].addDependency(msgs[use[1]])
+				msgs[use[1]].addDependent(msgs[use[0]])
+			}
+
+			msgs[first].Dependencies()
+			msgs[first].Dependents()
+
+			for name, ex := range expected {
+				assert.ElementsMatch(t, ex.dependencies, names(msgs[name].Dependencies()), "dependencies of %s", name)
+				assert.ElementsMatch(t, ex.dependents, names(msgs[name].Dependents()), "dependents of %s", name)
+			}
+		})
 	}
 }
